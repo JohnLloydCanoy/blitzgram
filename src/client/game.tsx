@@ -1,72 +1,601 @@
 import './index.css';
 
-import { StrictMode } from 'react';
+import { StrictMode, useState, useEffect, useCallback, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import { navigateTo } from '@devvit/web/client';
-import { useCounter } from './hooks/useCounter';
+import { validWords } from '../shared/dictionary';
+import type {
+  LeaderboardEntry,
+  LeaderboardResponse,
+} from '../shared/api';
 
-export const App = () => {
-  const { count, username, loading, increment, decrement } = useCounter();
+// ═══════════════════════════════════════════════════════════════════════════
+// TYPES & CONSTANTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+type GameScreen = 'MENU' | 'GAMEPLAY' | 'GAME_OVER' | 'LEADERBOARD';
+
+const ROUND_DURATION = 15;
+
+const VOWELS = ['A', 'E', 'I', 'O', 'U'];
+const CONSONANTS = [
+  'B', 'C', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M',
+  'N', 'P', 'Q', 'R', 'S', 'T', 'V', 'W', 'X', 'Y', 'Z',
+];
+
+const VOWEL_WEIGHTS: Record<string, number> = {
+  A: 9, E: 13, I: 8, O: 8, U: 3,
+};
+const CONSONANT_WEIGHTS: Record<string, number> = {
+  B: 2, C: 3, D: 4, F: 2, G: 3, H: 2, J: 1, K: 1, L: 5, M: 3,
+  N: 7, P: 3, Q: 1, R: 6, S: 6, T: 9, V: 1, W: 2, X: 1, Y: 2, Z: 1,
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UTILITY FUNCTIONS
+// ═══════════════════════════════════════════════════════════════════════════
+
+const weightedRandom = (items: string[], weights: Record<string, number>): string => {
+  const entries = items.map((item) => ({ item, weight: weights[item] ?? 1 }));
+  const totalWeight = entries.reduce((sum, e) => sum + e.weight, 0);
+  let roll = Math.random() * totalWeight;
+  for (const entry of entries) {
+    roll -= entry.weight;
+    if (roll <= 0) return entry.item;
+  }
+  const lastEntry = entries.at(-1);
+  return lastEntry ? lastEntry.item : items[0] ?? 'A';
+};
+
+const generateBoard = (): string[] => {
+  const board: string[] = [];
+
+  // Guarantee at least 5 vowels
+  const vowelCount = 5 + Math.floor(Math.random() * 2); // 5 or 6
+  for (let i = 0; i < vowelCount; i++) {
+    board.push(weightedRandom(VOWELS, VOWEL_WEIGHTS));
+  }
+
+  // Fill remaining with consonants
+  while (board.length < 16) {
+    board.push(weightedRandom(CONSONANTS, CONSONANT_WEIGHTS));
+  }
+
+  // Shuffle using Fisher-Yates
+  for (let i = board.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const valI = board[i];
+    const valJ = board[j];
+    if (valI !== undefined && valJ !== undefined) {
+      board[i] = valJ;
+      board[j] = valI;
+    }
+  }
+
+  return board;
+};
+
+const calculateDamage = (wordLength: number): number => {
+  if (wordLength <= 2) return 0;
+  if (wordLength === 3) return 50;
+  if (wordLength === 4) return 150;
+  if (wordLength === 5) return 400;
+  if (wordLength === 6) return 1000;
+  return 2500; // 7+
+};
+
+const formatNumber = (n: number): string => {
+  return n.toLocaleString();
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DECORATIVE STARS COMPONENT
+// ═══════════════════════════════════════════════════════════════════════════
+
+const Stars = () => (
+  <div className="stars">
+    {Array.from({ length: 8 }, (_, i) => (
+      <div key={i} className="star" />
+    ))}
+  </div>
+);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MENU SCREEN
+// ═══════════════════════════════════════════════════════════════════════════
+
+const MenuScreen = ({
+  onPlay,
+  onLeaderboard,
+}: {
+  onPlay: () => void;
+  onLeaderboard: () => void;
+}) => (
+  <div className="menu-screen">
+    <div className="menu-boss-preview">🐉</div>
+    <h1 className="game-title">Blitzgram</h1>
+    <p className="game-subtitle">Slay the Banawe Behemoth</p>
+    <div className="menu-buttons">
+      <button
+        id="btn-enter-world"
+        className="btn-adventure btn-play"
+        onClick={onPlay}
+      >
+        ⚔️ Enter World Domain
+      </button>
+      <button
+        id="btn-leaderboard"
+        className="btn-adventure btn-leaderboard"
+        onClick={onLeaderboard}
+      >
+        🏆 Leaderboard
+      </button>
+    </div>
+  </div>
+);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// GAMEPLAY SCREEN
+// ═══════════════════════════════════════════════════════════════════════════
+
+const GameplayScreen = ({
+  onGameEnd,
+  username,
+}: {
+  onGameEnd: (totalDamage: number, wordsFound: number, longestWord: string) => void;
+  username: string;
+}) => {
+  const [board, setBoard] = useState<string[]>(() => generateBoard());
+  const [selectedIndexes, setSelectedIndexes] = useState<number[]>([]);
+  const [timeLeft, setTimeLeft] = useState(ROUND_DURATION);
+  const [totalDamage, setTotalDamage] = useState(0);
+  const [wordsFound, setWordsFound] = useState(0);
+  const [longestWord, setLongestWord] = useState('');
+  const [wordAnimation, setWordAnimation] = useState<'valid-glow' | 'invalid-shake' | ''>('');
+  const [damagePopup, setDamagePopup] = useState<{ value: number; key: number } | null>(null);
+  const [comboText, setComboText] = useState('');
+  const [isLocked, setIsLocked] = useState(false);
+  const popupKeyRef = useRef(0);
+  const gameEndedRef = useRef(false);
+
+  const currentWord = selectedIndexes.map((i) => board[i]).join('');
+
+  // Timer countdown
+  useEffect(() => {
+    if (isLocked) return;
+
+    const interval = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          setIsLocked(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [isLocked]);
+
+  // When timer runs out, submit damage and end game
+  useEffect(() => {
+    if (timeLeft === 0 && isLocked && !gameEndedRef.current) {
+      gameEndedRef.current = true;
+
+      const submitDamage = async () => {
+        if (totalDamage > 0) {
+          try {
+            await fetch('/api/boss/damage', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username, damageDealt: totalDamage }),
+            });
+          } catch (err) {
+            console.error('Failed to submit damage:', err);
+          }
+        }
+        onGameEnd(totalDamage, wordsFound, longestWord);
+      };
+
+      void submitDamage();
+    }
+  }, [timeLeft, isLocked, totalDamage, wordsFound, longestWord, username, onGameEnd]);
+
+  const handleTileClick = useCallback(
+    (index: number) => {
+      if (isLocked) return;
+
+      // Prevent selecting same tile twice
+      if (selectedIndexes.includes(index)) return;
+
+      setSelectedIndexes((prev) => [...prev, index]);
+      setWordAnimation('');
+    },
+    [isLocked, selectedIndexes]
+  );
+
+  const handleClear = useCallback(() => {
+    setSelectedIndexes([]);
+    setWordAnimation('');
+    setComboText('');
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setSelectedIndexes((prev) => prev.slice(0, -1));
+    setWordAnimation('');
+  }, []);
+
+  const handleSubmit = useCallback(() => {
+    if (isLocked || currentWord.length < 3) return;
+
+    if (validWords.has(currentWord)) {
+      const dmg = calculateDamage(currentWord.length);
+      setTotalDamage((prev) => prev + dmg);
+      setWordsFound((prev) => prev + 1);
+
+      if (currentWord.length > longestWord.length) {
+        setLongestWord(currentWord);
+      }
+
+      // Show damage popup
+      popupKeyRef.current += 1;
+      setDamagePopup({ value: dmg, key: popupKeyRef.current });
+
+      // Combo text
+      if (currentWord.length >= 6) {
+        setComboText('🔥 MASSIVE HIT!');
+      } else if (currentWord.length >= 5) {
+        setComboText('⚡ GREAT WORD!');
+      } else if (currentWord.length >= 4) {
+        setComboText('✨ NICE!');
+      } else {
+        setComboText('👍 HIT!');
+      }
+
+      setWordAnimation('valid-glow');
+      setSelectedIndexes([]);
+
+      // Regenerate board for variety
+      setBoard(generateBoard());
+
+      // Clear popup after animation
+      setTimeout(() => {
+        setDamagePopup(null);
+        setComboText('');
+      }, 1000);
+    } else {
+      setWordAnimation('invalid-shake');
+      setSelectedIndexes([]);
+      setComboText('❌ INVALID WORD');
+      setTimeout(() => {
+        setWordAnimation('');
+        setComboText('');
+      }, 500);
+    }
+  }, [isLocked, currentWord, longestWord]);
+
   return (
-    <div className="flex relative flex-col justify-center items-center min-h-screen gap-4 bg-white dark:bg-gray-900">
-      <img
-        className="object-contain w-1/2 max-w-[250px] mx-auto"
-        src="/snoo.png"
-        alt="Snoo"
-      />
-      <div className="flex flex-col items-center gap-2">
-        <h1 className="text-2xl font-bold text-center text-gray-900 dark:text-gray-100">
-          {username ? `Hey ${username} 👋` : ''}
-        </h1>
-        <p className="text-base text-center text-gray-600 dark:text-gray-300">
-          Edit{' '}
-          <span className="bg-[#e5ebee] dark:bg-gray-700 px-1 py-0.5 rounded">
-            src/client/game.tsx
-          </span>{' '}
-          to get started.
-        </p>
+    <div className="gameplay-screen">
+      {/* HUD */}
+      <div className="hud-bar">
+        <div className={`hud-timer ${timeLeft <= 5 ? 'urgent' : ''}`}>
+          {timeLeft}s
+        </div>
+        <div className="hud-score">
+          DMG
+          <span>{formatNumber(totalDamage)}</span>
+        </div>
       </div>
-      <div className="flex items-center justify-center mt-5">
+
+      {/* Boss */}
+      <div className="boss-section">
+        <div className="boss-emoji">🐉</div>
+        <div className="boss-name">Banawe Behemoth</div>
+      </div>
+
+      {/* Combo indicator */}
+      <div className="combo-text">{comboText}</div>
+
+      {/* Word Preview */}
+      <div className={`word-preview ${wordAnimation}`}>
+        {currentWord || '· · ·'}
+      </div>
+
+      {/* 4×4 Grid */}
+      <div className="tile-grid">
+        {board.map((letter, index) => (
+          <button
+            key={index}
+            id={`tile-${index}`}
+            className={`tile ${selectedIndexes.includes(index) ? 'selected' : ''} ${isLocked ? 'disabled' : ''}`}
+            onClick={() => handleTileClick(index)}
+            disabled={isLocked}
+          >
+            {letter}
+          </button>
+        ))}
+      </div>
+
+      {/* Action buttons */}
+      <div className="action-row">
         <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-14 h-14 text-[2.5em] rounded-full cursor-pointer font-mono leading-none transition-colors hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={decrement}
-          disabled={loading}
+          id="btn-undo"
+          className="btn-small btn-undo"
+          onClick={handleUndo}
+          disabled={isLocked || selectedIndexes.length === 0}
         >
-          -
+          ↩ Undo
         </button>
-        <span className="text-[1.8em] font-medium mx-5 min-w-[50px] text-center leading-none text-gray-900 dark:text-white">
-          {loading ? '...' : count}
-        </span>
         <button
-          className="flex items-center justify-center bg-[#d93900] dark:bg-orange-600 text-white w-14 h-14 text-[2.5em] rounded-full cursor-pointer font-mono leading-none transition-colors hover:bg-[#c23300] dark:hover:bg-orange-700"
-          onClick={increment}
-          disabled={loading}
+          id="btn-clear"
+          className="btn-small btn-clear"
+          onClick={handleClear}
+          disabled={isLocked || selectedIndexes.length === 0}
         >
-          +
+          ✕ Clear
+        </button>
+        <button
+          id="btn-submit"
+          className="btn-small btn-submit"
+          onClick={handleSubmit}
+          disabled={isLocked || currentWord.length < 3}
+        >
+          ✓ Submit
         </button>
       </div>
-      <footer className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-3 text-[0.8em] text-gray-600 dark:text-gray-400">
+
+      {/* Damage popup */}
+      {damagePopup && (
+        <div key={damagePopup.key} className="damage-popup">
+          +{formatNumber(damagePopup.value)}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// GAME OVER SCREEN
+// ═══════════════════════════════════════════════════════════════════════════
+
+const GameOverScreen = ({
+  totalDamage,
+  wordsFound,
+  longestWord,
+  onPlayAgain,
+  onLeaderboard,
+  onMenu,
+}: {
+  totalDamage: number;
+  wordsFound: number;
+  longestWord: string;
+  onPlayAgain: () => void;
+  onLeaderboard: () => void;
+  onMenu: () => void;
+}) => (
+  <div className="gameover-screen">
+    <div style={{ fontSize: 'clamp(3rem, 10vw, 4rem)' }}>⚔️</div>
+    <h1 className="gameover-title">Time's Up!</h1>
+    <div className="gameover-stats">
+      <div className="stat-card">
+        <span className="stat-label">Total Damage</span>
+        <span className="stat-value damage">{formatNumber(totalDamage)}</span>
+      </div>
+      <div className="stat-card">
+        <span className="stat-label">Words Found</span>
+        <span className="stat-value words">{wordsFound}</span>
+      </div>
+      <div className="stat-card">
+        <span className="stat-label">Longest Word</span>
+        <span className="stat-value">{longestWord || '—'}</span>
+      </div>
+    </div>
+    <div className="gameover-buttons">
+      <button
+        id="btn-play-again"
+        className="btn-adventure btn-play"
+        onClick={onPlayAgain}
+      >
+        ⚔️ Play Again
+      </button>
+      <button
+        id="btn-gameover-leaderboard"
+        className="btn-adventure btn-leaderboard"
+        onClick={onLeaderboard}
+      >
+        🏆 Leaderboard
+      </button>
+      <button
+        id="btn-back-menu"
+        className="btn-adventure btn-back"
+        onClick={onMenu}
+      >
+        ← Back to Menu
+      </button>
+    </div>
+  </div>
+);
+
+// ═══════════════════════════════════════════════════════════════════════════
+// LEADERBOARD SCREEN
+// ═══════════════════════════════════════════════════════════════════════════
+
+const LeaderboardScreen = ({ onBack }: { onBack: () => void }) => {
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchLeaderboard = async () => {
+      try {
+        const res = await fetch('/api/leaderboard');
+        if (res.ok) {
+          const data: LeaderboardResponse = await res.json();
+          setEntries(data.entries);
+        }
+      } catch (err) {
+        console.error('Failed to fetch leaderboard:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    void fetchLeaderboard();
+  }, []);
+
+  const getRankClass = (rank: number): string => {
+    if (rank === 1) return 'gold';
+    if (rank === 2) return 'silver';
+    if (rank === 3) return 'bronze';
+    return 'normal';
+  };
+
+  const getRankEmoji = (rank: number): string => {
+    if (rank === 1) return '👑';
+    if (rank === 2) return '🥈';
+    if (rank === 3) return '🥉';
+    return `#${rank}`;
+  };
+
+  if (loading) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner" />
+        <div className="loading-text">Loading...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="leaderboard-screen">
+      <h1 className="leaderboard-title">🏆 Top Raiders</h1>
+      <div className="leaderboard-list">
+        {entries.length === 0 ? (
+          <div className="leaderboard-empty">
+            No heroes yet. Be the first to deal damage!
+          </div>
+        ) : (
+          entries.map((entry, idx) => (
+            <div key={entry.member} className="leaderboard-entry">
+              <div className={`leaderboard-rank ${getRankClass(idx + 1)}`}>
+                {getRankEmoji(idx + 1)}
+              </div>
+              <div className="leaderboard-name">{entry.member}</div>
+              <div className="leaderboard-score">
+                {formatNumber(entry.score)} DMG
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+      <div className="leaderboard-footer">
         <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://developers.reddit.com/docs')}
+          id="btn-leaderboard-back"
+          className="btn-adventure btn-back"
+          style={{ width: '100%' }}
+          onClick={onBack}
         >
-          Docs
+          ← Back
         </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://www.reddit.com/r/Devvit')}
-        >
-          r/Devvit
-        </button>
-        <span className="text-gray-300 dark:text-gray-600">|</span>
-        <button
-          className="cursor-pointer hover:text-gray-900 dark:hover:text-white transition-colors"
-          onClick={() => navigateTo('https://discord.com/invite/R7yu2wh9Qz')}
-        >
-          Discord
-        </button>
-      </footer>
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════════════════════════════════════
+
+const App = () => {
+  const [screen, setScreen] = useState<GameScreen>('MENU');
+  const [username, setUsername] = useState('Adventurer');
+  const [lastDamage, setLastDamage] = useState(0);
+  const [lastWordsFound, setLastWordsFound] = useState(0);
+  const [lastLongestWord, setLastLongestWord] = useState('');
+  const [returnToScreen, setReturnToScreen] = useState<GameScreen>('MENU');
+  const [gameKey, setGameKey] = useState(0);
+
+  // Fetch username on mount
+  useEffect(() => {
+    const init = async () => {
+      try {
+        const res = await fetch('/api/init');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.username && data.username !== 'anonymous') {
+            setUsername(data.username);
+          }
+        }
+      } catch {
+        // Silently fallback to 'Adventurer'
+      }
+    };
+    void init();
+  }, []);
+
+  const handlePlay = useCallback(() => {
+    setGameKey((prev) => prev + 1);
+    setScreen('GAMEPLAY');
+  }, []);
+
+  const handleGameEnd = useCallback(
+    (totalDamage: number, wordsFound: number, longestWord: string) => {
+      setLastDamage(totalDamage);
+      setLastWordsFound(wordsFound);
+      setLastLongestWord(longestWord);
+      setScreen('GAME_OVER');
+    },
+    []
+  );
+
+  const handleLeaderboardFromMenu = useCallback(() => {
+    setReturnToScreen('MENU');
+    setScreen('LEADERBOARD');
+  }, []);
+
+  const handleLeaderboardFromGameOver = useCallback(() => {
+    setReturnToScreen('GAME_OVER');
+    setScreen('LEADERBOARD');
+  }, []);
+
+  const handleBackFromLeaderboard = useCallback(() => {
+    setScreen(returnToScreen);
+  }, [returnToScreen]);
+
+  const handleBackToMenu = useCallback(() => {
+    setScreen('MENU');
+  }, []);
+
+  return (
+    <div className="game-container">
+      <div className="sky-bg" />
+      <Stars />
+      <div className="content-layer">
+        {screen === 'MENU' && (
+          <MenuScreen
+            onPlay={handlePlay}
+            onLeaderboard={handleLeaderboardFromMenu}
+          />
+        )}
+        {screen === 'GAMEPLAY' && (
+          <GameplayScreen
+            key={gameKey}
+            onGameEnd={handleGameEnd}
+            username={username}
+          />
+        )}
+        {screen === 'GAME_OVER' && (
+          <GameOverScreen
+            totalDamage={lastDamage}
+            wordsFound={lastWordsFound}
+            longestWord={lastLongestWord}
+            onPlayAgain={handlePlay}
+            onLeaderboard={handleLeaderboardFromGameOver}
+            onMenu={handleBackToMenu}
+          />
+        )}
+        {screen === 'LEADERBOARD' && (
+          <LeaderboardScreen onBack={handleBackFromLeaderboard} />
+        )}
+      </div>
     </div>
   );
 };
