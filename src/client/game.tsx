@@ -11,6 +11,10 @@ import type {
   LeaderboardTimeframe,
   PlayerStatsResponse,
   WorldStreakResponse,
+  MagicThemeResponse,
+  MagicWordsResponse,
+  MagicCheckResponse,
+  ShareResponse,
 } from '../shared/api';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -51,18 +55,53 @@ const weightedRandom = (items: string[], weights: Record<string, number>): strin
   return lastEntry ? lastEntry.item : items[0] ?? 'A';
 };
 
-const generateBoard = (): string[] => {
+/**
+ * Generates a 4x4 board of letters.
+ * If magicWords are provided, one random magic word's letters are secretly
+ * injected into the tile pool, guaranteeing at least one magic word is
+ * mathematically possible per round.
+ */
+const generateBoard = (magicWords?: string[]): string[] => {
   const board: string[] = [];
 
-  // Guarantee at least 5 vowels
-  const vowelCount = 5 + Math.floor(Math.random() * 2); // 5 or 6
-  for (let i = 0; i < vowelCount; i++) {
+  // Determine injected letters from a random magic word
+  const injectedLetters: string[] = [];
+  if (magicWords && magicWords.length > 0) {
+    const randomIndex = Math.floor(Math.random() * magicWords.length);
+    const chosenWord = magicWords[randomIndex];
+    if (chosenWord) {
+      for (const ch of chosenWord.toUpperCase()) {
+        injectedLetters.push(ch);
+      }
+    }
+  }
+
+  // Start with injected letters
+  for (const letter of injectedLetters) {
+    if (board.length < 16) {
+      board.push(letter);
+    }
+  }
+
+  // Count how many vowels we already have from injection
+  const existingVowelCount = board.filter((l) => VOWELS.includes(l)).length;
+
+  // Guarantee at least 5 vowels total
+  const minVowels = 5;
+  const vowelsNeeded = Math.max(0, minVowels - existingVowelCount);
+
+  for (let i = 0; i < vowelsNeeded && board.length < 16; i++) {
     board.push(weightedRandom(VOWELS, VOWEL_WEIGHTS));
   }
 
-  // Fill remaining with consonants
+  // Fill remaining with weighted random (mix of vowels + consonants)
   while (board.length < 16) {
-    board.push(weightedRandom(CONSONANTS, CONSONANT_WEIGHTS));
+    // 35% chance of another vowel, 65% consonant
+    if (Math.random() < 0.35) {
+      board.push(weightedRandom(VOWELS, VOWEL_WEIGHTS));
+    } else {
+      board.push(weightedRandom(CONSONANTS, CONSONANT_WEIGHTS));
+    }
   }
 
   // Shuffle using Fisher-Yates
@@ -216,7 +255,9 @@ const MenuScreen = ({
     totalKills: 0,
     totalWords: 0,
   });
+  const [theme, setTheme] = useState('');
 
+  // Fetch player stats
   useEffect(() => {
     const fetchStats = async () => {
       try {
@@ -234,11 +275,38 @@ const MenuScreen = ({
     void fetchStats();
   }, [username]);
 
+  // Fetch today's magic theme
+  useEffect(() => {
+    const fetchTheme = async () => {
+      try {
+        const res = await fetch('/api/magic/theme');
+        if (res.ok) {
+          const data: MagicThemeResponse = await res.json();
+          setTheme(data.theme);
+        }
+      } catch (err) {
+        console.error('Failed to fetch magic theme:', err);
+      }
+    };
+    void fetchTheme();
+  }, []);
+
   return (
     <div className="menu-screen">
       <div className="menu-boss-preview">🐉</div>
       <h1 className="game-title">Blitzgram</h1>
       <p className="game-subtitle">Slay the Banawe Behemoth</p>
+
+      {/* Section 2: Live Boss HP on Menu */}
+      <BossHealthBar />
+
+      {/* Section 4: Today's Theme Display */}
+      {theme && (
+        <div className="magic-theme-block">
+          <span className="magic-theme-label">Today's Theme:</span>
+          <span className="magic-theme-name">{theme}</span>
+        </div>
+      )}
 
       <div className="player-summary">
         <div className="player-stat">
@@ -307,10 +375,34 @@ const GameplayScreen = ({
   const [damagePopup, setDamagePopup] = useState<{ value: number; key: number } | null>(null);
   const [comboText, setComboText] = useState('');
   const [isLocked, setIsLocked] = useState(false);
+  const [criticalStrike, setCriticalStrike] = useState<{ key: number } | null>(null);
+  const [magicClaimed, setMagicClaimed] = useState(false);
+  const [magicWords, setMagicWords] = useState<string[]>([]);
+  const [magicTheme, setMagicTheme] = useState('');
   const popupKeyRef = useRef(0);
+  const criticalKeyRef = useRef(0);
   const gameEndedRef = useRef(false);
 
   const currentWord = selectedIndexes.map((i) => board[i]).join('');
+
+  // Fetch magic words on mount for rigged spawner + checking
+  useEffect(() => {
+    const fetchMagicWords = async () => {
+      try {
+        const res = await fetch('/api/magic/words');
+        if (res.ok) {
+          const data: MagicWordsResponse = await res.json();
+          setMagicWords(data.words);
+          setMagicTheme(data.theme);
+          // Re-generate the initial board with magic word injection
+          setBoard(generateBoard(data.words));
+        }
+      } catch (err) {
+        console.error('Failed to fetch magic words:', err);
+      }
+    };
+    void fetchMagicWords();
+  }, []);
 
   // Timer countdown
   useEffect(() => {
@@ -383,6 +475,42 @@ const GameplayScreen = ({
 
     if (validWords.has(currentWord)) {
       const dmg = calculateDamage(currentWord.length);
+
+      // Check for magic word critical strike
+      const checkMagicWord = async () => {
+        if (!magicClaimed && magicWords.length > 0) {
+          try {
+            const res = await fetch('/api/magic/check', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username, word: currentWord }),
+            });
+            if (res.ok) {
+              const data: MagicCheckResponse = await res.json();
+              if (data.isMagicWord && !data.alreadyClaimed && data.multiplier > 1) {
+                // Apply 3x multiplier
+                const bonusDmg = dmg * (data.multiplier - 1);
+                setTotalDamage((prev) => prev + bonusDmg);
+                setMagicClaimed(true);
+
+                // Show critical strike popup
+                criticalKeyRef.current += 1;
+                setCriticalStrike({ key: criticalKeyRef.current });
+
+                // Clear critical popup after animation
+                setTimeout(() => {
+                  setCriticalStrike(null);
+                }, 1500);
+              } else if (data.isMagicWord && data.alreadyClaimed) {
+                setMagicClaimed(true);
+              }
+            }
+          } catch (err) {
+            console.error('Magic check failed:', err);
+          }
+        }
+      };
+
       setTotalDamage((prev) => prev + dmg);
       setWordsFound((prev) => prev + 1);
 
@@ -408,14 +536,17 @@ const GameplayScreen = ({
       setWordAnimation('valid-glow');
       setSelectedIndexes([]);
 
-      // Regenerate board for variety
-      setBoard(generateBoard());
+      // Regenerate board with magic word injection for variety
+      setBoard(generateBoard(magicWords));
 
       // Clear popup after animation
       setTimeout(() => {
         setDamagePopup(null);
         setComboText('');
       }, 1000);
+
+      // Check magic word asynchronously (doesn't block UI)
+      void checkMagicWord();
     } else {
       setWordAnimation('invalid-shake');
       setSelectedIndexes([]);
@@ -425,7 +556,7 @@ const GameplayScreen = ({
         setComboText('');
       }, 500);
     }
-  }, [isLocked, currentWord, longestWord]);
+  }, [isLocked, currentWord, longestWord, magicClaimed, magicWords, username]);
 
   return (
     <div className="gameplay-screen">
@@ -445,6 +576,10 @@ const GameplayScreen = ({
         <div className="boss-emoji">🐉</div>
         <div className="boss-name">Banawe Behemoth</div>
         <BossHealthBar />
+        {/* Section 4: Theme text under health bar */}
+        {magicTheme && (
+          <div className="magic-theme-gameplay">Theme: {magicTheme}</div>
+        )}
       </div>
 
       {/* Combo indicator */}
@@ -504,6 +639,13 @@ const GameplayScreen = ({
           +{formatNumber(damagePopup.value)}
         </div>
       )}
+
+      {/* Critical Strike popup */}
+      {criticalStrike && (
+        <div key={criticalStrike.key} className="critical-strike-popup">
+          ⚡ Critical Strike! 3x ⚡
+        </div>
+      )}
     </div>
   );
 };
@@ -516,6 +658,7 @@ const GameOverScreen = ({
   totalDamage,
   wordsFound,
   longestWord,
+  username,
   onPlayAgain,
   onLeaderboard,
   onMenu,
@@ -523,52 +666,103 @@ const GameOverScreen = ({
   totalDamage: number;
   wordsFound: number;
   longestWord: string;
+  username: string;
   onPlayAgain: () => void;
   onLeaderboard: () => void;
   onMenu: () => void;
-}) => (
-  <div className="gameover-screen">
-    <div style={{ fontSize: 'clamp(3rem, 10vw, 4rem)' }}>⚔️</div>
-    <h1 className="gameover-title">Time's Up!</h1>
-    <div className="gameover-stats">
-      <div className="stat-card">
-        <span className="stat-label">Total Damage</span>
-        <span className="stat-value damage">{formatNumber(totalDamage)}</span>
+}) => {
+  const [shareStatus, setShareStatus] = useState<'idle' | 'sharing' | 'shared' | 'error'>('idle');
+
+  const handleShare = async () => {
+    if (shareStatus === 'shared' || shareStatus === 'sharing') return;
+
+    setShareStatus('sharing');
+    try {
+      const res = await fetch('/api/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username,
+          damage: totalDamage,
+          longestWord: longestWord || 'N/A',
+        }),
+      });
+
+      if (res.ok) {
+        const data: ShareResponse = await res.json();
+        if (data.success) {
+          setShareStatus('shared');
+        } else {
+          setShareStatus('error');
+        }
+      } else {
+        setShareStatus('error');
+      }
+    } catch (err) {
+      console.error('Share failed:', err);
+      setShareStatus('error');
+    }
+  };
+
+  const getShareButtonText = (): string => {
+    if (shareStatus === 'sharing') return '⏳ Sharing...';
+    if (shareStatus === 'shared') return '✅ Shared!';
+    if (shareStatus === 'error') return '❌ Failed';
+    return '📢 Share to Thread';
+  };
+
+  return (
+    <div className="gameover-screen">
+      <div style={{ fontSize: 'clamp(3rem, 10vw, 4rem)' }}>⚔️</div>
+      <h1 className="gameover-title">Time's Up!</h1>
+      <div className="gameover-stats">
+        <div className="stat-card">
+          <span className="stat-label">Total Damage</span>
+          <span className="stat-value damage">{formatNumber(totalDamage)}</span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Words Found</span>
+          <span className="stat-value words">{wordsFound}</span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Longest Word</span>
+          <span className="stat-value">{longestWord || '—'}</span>
+        </div>
       </div>
-      <div className="stat-card">
-        <span className="stat-label">Words Found</span>
-        <span className="stat-value words">{wordsFound}</span>
-      </div>
-      <div className="stat-card">
-        <span className="stat-label">Longest Word</span>
-        <span className="stat-value">{longestWord || '—'}</span>
+      <div className="gameover-buttons">
+        <button
+          id="btn-share-thread"
+          className={`btn-adventure btn-share ${shareStatus === 'shared' ? 'shared' : ''}`}
+          onClick={() => void handleShare()}
+          disabled={shareStatus === 'shared' || shareStatus === 'sharing'}
+        >
+          {getShareButtonText()}
+        </button>
+        <button
+          id="btn-play-again"
+          className="btn-adventure btn-play"
+          onClick={onPlayAgain}
+        >
+          ⚔️ Play Again
+        </button>
+        <button
+          id="btn-gameover-leaderboard"
+          className="btn-adventure btn-leaderboard"
+          onClick={onLeaderboard}
+        >
+          🏆 Leaderboard
+        </button>
+        <button
+          id="btn-back-menu"
+          className="btn-adventure btn-back"
+          onClick={onMenu}
+        >
+          ← Back to Menu
+        </button>
       </div>
     </div>
-    <div className="gameover-buttons">
-      <button
-        id="btn-play-again"
-        className="btn-adventure btn-play"
-        onClick={onPlayAgain}
-      >
-        ⚔️ Play Again
-      </button>
-      <button
-        id="btn-gameover-leaderboard"
-        className="btn-adventure btn-leaderboard"
-        onClick={onLeaderboard}
-      >
-        🏆 Leaderboard
-      </button>
-      <button
-        id="btn-back-menu"
-        className="btn-adventure btn-back"
-        onClick={onMenu}
-      >
-        ← Back to Menu
-      </button>
-    </div>
-  </div>
-);
+  );
+};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // LEADERBOARD SCREEN
@@ -803,6 +997,7 @@ const App = () => {
             totalDamage={lastDamage}
             wordsFound={lastWordsFound}
             longestWord={lastLongestWord}
+            username={username}
             onPlayAgain={handlePlay}
             onLeaderboard={handleLeaderboardFromGameOver}
             onMenu={handleBackToMenu}
