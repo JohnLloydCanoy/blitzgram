@@ -60,3 +60,43 @@ export type PlayerStatsResponse = {
 export type WorldStreakResponse = {
   streak: number;
 };
+
+// ─── Magic Words Types ──────────────────────────────────────────────────────
+
+export type MagicWordData = {
+  theme: string;
+  words: string[];
+};
+
+export type MagicThemeResponse = {
+  theme: string;
+};
+
+export type MagicWordsResponse = {
+  theme: string;
+  words: string[];
+};
+
+export type MagicCheckRequest = {
+  username: string;
+  word: string;
+};
+
+export type MagicCheckResponse = {
+  isMagicWord: boolean;
+  alreadyClaimed: boolean;
+  multiplier: number;
+};
+
+// ─── Share Types ────────────────────────────────────────────────────────────
+
+export type ShareRequest = {
+  username: string;
+  damage: number;
+  longestWord: string;
+};
+
+export type ShareResponse = {
+  success: boolean;
+  message: string;
+};
