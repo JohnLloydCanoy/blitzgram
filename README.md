@@ -66,22 +66,16 @@ Blitzgram is a robust, full-stack application leveraging the bleeding edge of th
 
 ---
 
-## 🚀 Installation & Playtest Instructions
+## 🚀 Links & Resources
 
-Want to take down the Behemoth yourself? Here is how to run Blitzgram locally:
-
-1. **Prerequisites:** Ensure you have the Reddit `devvit` CLI installed (`npm install -g @devvit/cli`).
-2. **Login:** Authenticate your CLI using `devvit login`.
-3. **Navigate:** Open your terminal and `cd` into the project directory.
-4. **Install Dependencies:** Run `npm install` to grab the necessary packages.
-5. **Start the Playtest:** Run `devvit playtest <your-test-subreddit>`.
-6. **Play:** Navigate to your test subreddit on Reddit (Desktop or Mobile App), find the newly created Blitzgram post, and start spelling!
-7. **Mod Tools:** As a moderator, use the Mod Shield menu on the post to instantly "Force Test Daily Hint", "Force Reveal Magic Words", or "Set Daily Magic Words" to test the automated retention features immediately!
+*   **🎥 Demo Video:** [https://youtu.be/Sm4dMPJ2Xsw](https://youtu.be/Sm4dMPJ2Xsw)
+*   **🎮 PLAY NOW:** [https://www.reddit.com/r/Blitzgram/comments/1uxdyf4/blitzgram/](https://www.reddit.com/r/Blitzgram/comments/1uxdyf4/blitzgram/)
+*   **🏆 DEVPOST SUBMISSION:** [https://devpost.com/software/blitzgram](https://devpost.com/software/blitzgram)
+*   **💻 GITHUB REPO:** [https://github.com/JohnLloydCanoy/blitzgram](https://github.com/JohnLloydCanoy/blitzgram)
 
 ---
 
 *Built with ❤️ for the Reddit Developer Platform Hackathon.*
 
 
-Youtube:
-https://youtu.be/Sm4dMPJ2Xsw
+
