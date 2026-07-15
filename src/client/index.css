@@ -77,7 +77,7 @@ body {
   justify-content: center;
   width: 100%;
   height: 100%;
-  padding: 12px;
+  padding: 3px 12px;
   position: relative;
   overflow: hidden;
 }
@@ -150,6 +150,8 @@ body {
   width: 100%;
   max-width: 420px;
   height: 100%;
+  overflow: hidden;
+  min-height: 0;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -281,8 +283,10 @@ body {
   align-items: center;
   width: 100%;
   height: 100%;
-  gap: 8px;
-  padding-top: 8px;
+  gap: 6px;
+  padding-top: 4px;
+  overflow: hidden;
+  min-height: 0;
 }
 
 /* ─── HUD Bar ────────────────────────────────────────────────────────────── */
@@ -439,10 +443,12 @@ body {
 .tile-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  gap: clamp(3px, 1vh, 6px);
   width: 100%;
-  max-width: 340px;
+  max-width: min(340px, 50vh);
   aspect-ratio: 1;
+  flex-shrink: 1;
+  min-height: 0;
 }
 
 .tile {
@@ -901,6 +907,94 @@ body {
 
 .leaderboard-entry.row-odd {
   background-color: var(--color-bg-card-light);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MAGIC THEME BLOCK (Menu Screen)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.magic-theme-block {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 320px;
+  padding: 10px 16px;
+  border: var(--border-thick);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-bg-card);
+}
+
+.magic-theme-label {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: 0.6rem;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.magic-theme-name {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  color: var(--color-gold);
+  text-transform: uppercase;
+  letter-spacing: 2px;
+}
+
+/* ─── Gameplay Theme Text ────────────────────────────────────────────────── */
+
+.magic-theme-gameplay {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: 0.6rem;
+  color: var(--color-purple);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  text-align: center;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CRITICAL STRIKE POPUP
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.critical-strike-popup {
+  position: fixed;
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 6vw, 2.5rem);
+  color: #F3DE2C;
+  -webkit-text-stroke: 2.5px var(--color-outline);
+  paint-order: stroke fill;
+  pointer-events: none;
+  z-index: 200;
+  text-align: center;
+  text-transform: uppercase;
+  animation: criticalFloat 1.5s ease-out forwards;
+}
+
+@keyframes criticalFloat {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.3) rotate(-10deg); }
+  15%  { opacity: 1; transform: translate(-50%, -60%) scale(1.3) rotate(5deg); }
+  40%  { opacity: 1; transform: translate(-50%, -70%) scale(1.0) rotate(-2deg); }
+  100% { opacity: 0; transform: translate(-50%, -130%) scale(0.6) rotate(0deg); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SHARE BUTTON (Game Over)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.btn-share {
+  background-color: var(--color-orange);
+  color: var(--color-outline);
+}
+
+.btn-share.shared {
+  background-color: var(--color-mint);
+  color: var(--color-outline);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
