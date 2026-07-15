@@ -12,7 +12,15 @@ import type {
   LeaderboardResponse,
   PlayerStatsResponse,
   WorldStreakResponse,
+  MagicThemeResponse,
+  MagicWordsResponse,
+  MagicCheckRequest,
+  MagicCheckResponse,
+  MagicWordData,
+  ShareRequest,
+  ShareResponse,
 } from '../../shared/api';
+import { DAILY_MAGIC_KEY, getMagicLockoutKey } from '../core/magic-words';
 
 type ErrorResponse = {
   status: 'error';
@@ -315,6 +323,117 @@ api.get('/player/stats', async (c) => {
       totalKills: 0,
       totalWords: 0,
     });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MAGIC WORDS ENDPOINTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+api.get('/magic/theme', async (c) => {
+  try {
+    const raw = await redis.get(DAILY_MAGIC_KEY);
+    if (!raw) {
+      return c.json<MagicThemeResponse>({ theme: '' });
+    }
+    const data: MagicWordData = JSON.parse(raw);
+    return c.json<MagicThemeResponse>({ theme: data.theme });
+  } catch (error) {
+    console.error('Magic theme fetch error:', error);
+    return c.json<MagicThemeResponse>({ theme: '' });
+  }
+});
+
+api.get('/magic/words', async (c) => {
+  try {
+    const raw = await redis.get(DAILY_MAGIC_KEY);
+    if (!raw) {
+      return c.json<MagicWordsResponse>({ theme: '', words: [] });
+    }
+    const data: MagicWordData = JSON.parse(raw);
+    return c.json<MagicWordsResponse>({ theme: data.theme, words: data.words });
+  } catch (error) {
+    console.error('Magic words fetch error:', error);
+    return c.json<MagicWordsResponse>({ theme: '', words: [] });
+  }
+});
+
+api.post('/magic/check', async (c) => {
+  try {
+    const body = await c.req.json<MagicCheckRequest>();
+    const { username, word } = body;
+
+    if (!username || !word) {
+      return c.json<MagicCheckResponse>({ isMagicWord: false, alreadyClaimed: false, multiplier: 1 });
+    }
+
+    const raw = await redis.get(DAILY_MAGIC_KEY);
+    if (!raw) {
+      return c.json<MagicCheckResponse>({ isMagicWord: false, alreadyClaimed: false, multiplier: 1 });
+    }
+
+    const data: MagicWordData = JSON.parse(raw);
+    const upperWord = word.toUpperCase();
+    const isMagicWord = data.words.some((w) => w.toUpperCase() === upperWord);
+
+    if (!isMagicWord) {
+      return c.json<MagicCheckResponse>({ isMagicWord: false, alreadyClaimed: false, multiplier: 1 });
+    }
+
+    // Check once-per-day lockout
+    const todayKey = getDateKey(new Date());
+    const lockoutKey = getMagicLockoutKey(todayKey, username);
+    const alreadyUsed = await redis.get(lockoutKey);
+
+    if (alreadyUsed) {
+      return c.json<MagicCheckResponse>({ isMagicWord: true, alreadyClaimed: true, multiplier: 1 });
+    }
+
+    // Claim the multiplier
+    await redis.set(lockoutKey, '1');
+    // Set expiry to 48 hours so keys auto-cleanup
+    await redis.expire(lockoutKey, 172800);
+
+    return c.json<MagicCheckResponse>({ isMagicWord: true, alreadyClaimed: false, multiplier: 3 });
+  } catch (error) {
+    console.error('Magic check error:', error);
+    return c.json<MagicCheckResponse>({ isMagicWord: false, alreadyClaimed: false, multiplier: 1 });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SHARE TO THREAD ENDPOINT
+// ═══════════════════════════════════════════════════════════════════════════
+
+api.post('/share', async (c) => {
+  try {
+    const body = await c.req.json<ShareRequest>();
+    const { username, damage, longestWord } = body;
+
+    if (!username || typeof damage !== 'number') {
+      return c.json<ShareResponse>({ success: false, message: 'Invalid share request' }, 400);
+    }
+
+    const { postId } = context;
+    if (!postId) {
+      return c.json<ShareResponse>({ success: false, message: 'No post context' }, 400);
+    }
+
+    // Get current boss HP for the share message
+    const boss = await initBossIfNeeded();
+    const currentHp = Math.max(0, boss.currentHp);
+
+    const shareText = `⚔️ u/${username} just dealt ${damage.toLocaleString()} DMG to the Behemoth using the word '${longestWord || 'N/A'}'! Total Boss HP remaining: ${currentHp.toLocaleString()}.`;
+
+    await reddit.submitComment({
+      id: postId as `t3_${string}`,
+      text: shareText,
+    });
+
+    return c.json<ShareResponse>({ success: true, message: 'Shared!' });
+  } catch (error) {
+    console.error('Share error:', error);
+    return c.json<ShareResponse>({ success: false, message: 'Failed to share' }, 500);
   }
 });
 
