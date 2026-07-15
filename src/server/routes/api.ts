@@ -20,7 +20,7 @@ import type {
   ShareRequest,
   ShareResponse,
 } from '../../shared/api';
-import { DAILY_MAGIC_KEY, getMagicLockoutKey } from '../core/magic-words';
+import { DAILY_MAGIC_KEY } from '../core/magic-words';
 
 type ErrorResponse = {
   status: 'error';
@@ -381,19 +381,21 @@ api.post('/magic/check', async (c) => {
       return c.json<MagicCheckResponse>({ isMagicWord: false, alreadyClaimed: false, multiplier: 1 });
     }
 
-    // Check once-per-day lockout
+    // Check once-per-word lockout
     const todayKey = getDateKey(new Date());
-    const lockoutKey = getMagicLockoutKey(todayKey, username);
-    const alreadyUsed = await redis.get(lockoutKey);
+    const claimedSetKey = `user:${username}:claimed_magic_words:${todayKey}`;
+    
+    // Check if the specific word is already claimed
+    const alreadyUsed = await redis.zScore(claimedSetKey, upperWord);
 
-    if (alreadyUsed) {
+    if (alreadyUsed !== undefined) {
       return c.json<MagicCheckResponse>({ isMagicWord: true, alreadyClaimed: true, multiplier: 1 });
     }
 
     // Claim the multiplier
-    await redis.set(lockoutKey, '1');
+    await redis.zAdd(claimedSetKey, { member: upperWord, score: 1 });
     // Set expiry to 48 hours so keys auto-cleanup
-    await redis.expire(lockoutKey, 172800);
+    await redis.expire(claimedSetKey, 172800);
 
     // Increment magic words leaderboards
     const weekId = getWeekId();
