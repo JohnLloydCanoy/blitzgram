@@ -17,7 +17,7 @@ const Splash = () => {
         <div className="menu-screen">
           <div className="menu-boss-preview">🐉</div>
           <h1 className="game-title">Blitzgram</h1>
-          <p className="game-subtitle">Tap to raid the Behemoth</p>
+          <p className="game-subtitle">SPELL WORDS. DEAL DAMAGE. YOU HAVE 15 SECONDS</p>
           <div className="menu-buttons">
             <button
               id="btn-splash-start"
