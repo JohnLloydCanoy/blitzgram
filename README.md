@@ -25,10 +25,16 @@ Reddit is the internet's home for collective action and shared experiences. We w
 
 1. **Start the Raid:** Open the Blitzgram post on Reddit and hit "PLAY".
 2. **Spell Words:** You have 15 seconds! Tap or click the letter tiles on the 4x4 grid to form words (minimum 3 letters).
-3. **Deal Damage:** The longer the word and the rarer the letters, the more damage you deal to the global Behemoth boss. 
+3. **Deal Damage:** The longer the word, the more damage you deal to the global Behemoth boss:
+   - **3 Letters:** 50 DMG
+   - **4 Letters:** 150 DMG
+   - **5 Letters:** 400 DMG
+   - **6 Letters:** 1,000 DMG
+   - **7+ Letters:** 2,500 DMG
 4. **Find Magic Words:** Check the Daily Theme above the letter board. Guessing one of the 10 hidden daily Magic Words grants a massive 3X damage multiplier!
-5. **Share Your Score:** When the timer runs out, click the "Share to Thread" button to automatically post your damage and your longest word into the Reddit comments.
-6. **Check the Leaderboard:** See how you stack up against the rest of the subreddit across the Damage, Words Found, Boss Kills, and Magic Words leaderboards!
+5. **Keep the World Streak Alive:** The subreddit has a persistent "World Streak" tracker. To unlock or sustain the streak for the day, at least **5 unique players** must play at least 1 round!
+6. **Share Your Score:** When the timer runs out, click the "Share to Thread" button to automatically post your damage and your longest word into the Reddit comments.
+7. **Check the Leaderboard:** See how you stack up against the rest of the subreddit across the Damage, Words Found, Boss Kills, and Magic Words leaderboards!
 
 ---
 
@@ -75,3 +81,7 @@ Want to take down the Behemoth yourself? Here is how to run Blitzgram locally:
 ---
 
 *Built with ❤️ for the Reddit Developer Platform Hackathon.*
+
+
+Youtube:
+https://youtu.be/Sm4dMPJ2Xsw
