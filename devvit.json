@@ -32,6 +32,20 @@
         "location": "post",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/set-magic-words"
+      },
+      {
+        "label": "🧪 Force Test Daily Hint",
+        "description": "Spawn a test hint post in the subreddit",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/test-hint"
+      },
+      {
+        "label": "📢 Force Reveal Magic Words",
+        "description": "Spawn a post revealing today's magic words",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/reveal-words"
       }
     ]
   },
