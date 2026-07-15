@@ -4,8 +4,13 @@ import { StrictMode, useState, useEffect, useCallback, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { validWords } from '../shared/dictionary';
 import type {
+  BossStateResponse,
   LeaderboardEntry,
   LeaderboardResponse,
+  LeaderboardCategory,
+  LeaderboardTimeframe,
+  PlayerStatsResponse,
+  WorldStreakResponse,
 } from '../shared/api';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -100,38 +105,186 @@ const Stars = () => (
 );
 
 // ═══════════════════════════════════════════════════════════════════════════
+// STREAK ICON COMPONENT
+// ═══════════════════════════════════════════════════════════════════════════
+
+const StreakIcon = () => {
+  const [streak, setStreak] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    const fetchStreak = async () => {
+      try {
+        const res = await fetch('/api/world/streak');
+        if (res.ok) {
+          const data: WorldStreakResponse = await res.json();
+          setStreak(data.streak);
+        }
+      } catch (err) {
+        console.error('Failed to fetch world streak:', err);
+      } finally {
+        setLoaded(true);
+      }
+    };
+    void fetchStreak();
+  }, []);
+
+  if (!loaded) return null;
+
+  const isActive = streak > 0;
+
+  return (
+    <div className={`streak-icon ${isActive ? 'active' : 'inactive'}`}>
+      <svg viewBox="0 0 64 80" className="streak-fire-svg">
+        <path
+          d="M32 4 C32 4 10 30 10 50 C10 64 19 74 32 78 C45 74 54 64 54 50 C54 30 32 4 32 4Z"
+          fill={isActive ? '#FB923C' : '#4A5568'}
+          stroke="#101820"
+          strokeWidth="3.5"
+        />
+        <path
+          d="M32 32 C32 32 20 46 20 56 C20 64 25 70 32 72 C39 70 44 64 44 56 C44 46 32 32 32 32Z"
+          fill={isActive ? '#F3DE2C' : '#2D3748'}
+          stroke="#101820"
+          strokeWidth="2.5"
+        />
+      </svg>
+      <span className="streak-number">{streak}</span>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// BOSS HEALTH BAR COMPONENT
+// ═══════════════════════════════════════════════════════════════════════════
+
+const BossHealthBar = () => {
+  const [currentHp, setCurrentHp] = useState(0);
+  const [maxHp, setMaxHp] = useState(1);
+
+  useEffect(() => {
+    const fetchBossState = async () => {
+      try {
+        const res = await fetch('/api/boss/state');
+        if (res.ok) {
+          const data: BossStateResponse = await res.json();
+          setCurrentHp(Math.max(0, data.currentHp));
+          setMaxHp(data.maxHp);
+        }
+      } catch (err) {
+        console.error('Failed to fetch boss state:', err);
+      }
+    };
+
+    void fetchBossState();
+    const interval = setInterval(() => void fetchBossState(), 2000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const hpPercent = maxHp > 0 ? (currentHp / maxHp) * 100 : 0;
+
+  return (
+    <div className="boss-health-bar-wrap">
+      <div className="boss-hp-bar-container">
+        <div
+          className="boss-hp-fill"
+          style={{ width: `${hpPercent}%`, transition: 'width 0.5s ease-out' }}
+        />
+      </div>
+      <div className="boss-hp-text">
+        {formatNumber(currentHp)} / {formatNumber(maxHp)} HP
+      </div>
+    </div>
+  );
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
 // MENU SCREEN
 // ═══════════════════════════════════════════════════════════════════════════
 
 const MenuScreen = ({
   onPlay,
   onLeaderboard,
+  username,
 }: {
   onPlay: () => void;
   onLeaderboard: () => void;
-}) => (
-  <div className="menu-screen">
-    <div className="menu-boss-preview">🐉</div>
-    <h1 className="game-title">Blitzgram</h1>
-    <p className="game-subtitle">Slay the Banawe Behemoth</p>
-    <div className="menu-buttons">
-      <button
-        id="btn-enter-world"
-        className="btn-adventure btn-play"
-        onClick={onPlay}
-      >
-        ⚔️ Enter World Domain
-      </button>
-      <button
-        id="btn-leaderboard"
-        className="btn-adventure btn-leaderboard"
-        onClick={onLeaderboard}
-      >
-        🏆 Leaderboard
-      </button>
+  username: string;
+}) => {
+  const [stats, setStats] = useState<PlayerStatsResponse>({
+    totalDamage: 0,
+    totalKills: 0,
+    totalWords: 0,
+  });
+
+  useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const res = await fetch(
+          `/api/player/stats?username=${encodeURIComponent(username)}`
+        );
+        if (res.ok) {
+          const data: PlayerStatsResponse = await res.json();
+          setStats(data);
+        }
+      } catch (err) {
+        console.error('Failed to fetch player stats:', err);
+      }
+    };
+    void fetchStats();
+  }, [username]);
+
+  return (
+    <div className="menu-screen">
+      <div className="menu-boss-preview">🐉</div>
+      <h1 className="game-title">Blitzgram</h1>
+      <p className="game-subtitle">Slay the Banawe Behemoth</p>
+
+      <div className="player-summary">
+        <div className="player-stat">
+          <span className="player-stat-icon">⚔️</span>
+          <span className="player-stat-label">Damage</span>
+          <span className="player-stat-value damage">
+            {formatNumber(stats.totalDamage)}
+          </span>
+        </div>
+        <div className="player-stat">
+          <span className="player-stat-icon">💀</span>
+          <span className="player-stat-label">Kills</span>
+          <span className="player-stat-value kills">
+            {formatNumber(stats.totalKills)}
+          </span>
+        </div>
+        <div className="player-stat">
+          <span className="player-stat-icon">📝</span>
+          <span className="player-stat-label">Words</span>
+          <span className="player-stat-value words">
+            {formatNumber(stats.totalWords)}
+          </span>
+        </div>
+      </div>
+
+      <StreakIcon />
+
+      <div className="menu-buttons">
+        <button
+          id="btn-enter-world"
+          className="btn-adventure btn-play"
+          onClick={onPlay}
+        >
+          ⚔️ Enter World Domain
+        </button>
+        <button
+          id="btn-leaderboard"
+          className="btn-adventure btn-leaderboard"
+          onClick={onLeaderboard}
+        >
+          🏆 Leaderboard
+        </button>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // GAMEPLAY SCREEN
@@ -188,7 +341,7 @@ const GameplayScreen = ({
             await fetch('/api/boss/damage', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ username, damageDealt: totalDamage }),
+              body: JSON.stringify({ username, damageDealt: totalDamage, wordsFormed: wordsFound }),
             });
           } catch (err) {
             console.error('Failed to submit damage:', err);
@@ -291,6 +444,7 @@ const GameplayScreen = ({
       <div className="boss-section">
         <div className="boss-emoji">🐉</div>
         <div className="boss-name">Banawe Behemoth</div>
+        <BossHealthBar />
       </div>
 
       {/* Combo indicator */}
@@ -423,11 +577,18 @@ const GameOverScreen = ({
 const LeaderboardScreen = ({ onBack }: { onBack: () => void }) => {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedCategory, setSelectedCategory] =
+    useState<LeaderboardCategory>('damage');
+  const [selectedTimeframe, setSelectedTimeframe] =
+    useState<LeaderboardTimeframe>('all_time');
 
   useEffect(() => {
     const fetchLeaderboard = async () => {
+      setLoading(true);
       try {
-        const res = await fetch('/api/leaderboard');
+        const res = await fetch(
+          `/api/leaderboard?category=${selectedCategory}&timeframe=${selectedTimeframe}`
+        );
         if (res.ok) {
           const data: LeaderboardResponse = await res.json();
           setEntries(data.entries);
@@ -439,7 +600,13 @@ const LeaderboardScreen = ({ onBack }: { onBack: () => void }) => {
       }
     };
     void fetchLeaderboard();
-  }, []);
+  }, [selectedCategory, selectedTimeframe]);
+
+  const getCategoryLabel = (): string => {
+    if (selectedCategory === 'damage') return 'DMG';
+    if (selectedCategory === 'kills') return 'KILLS';
+    return 'WORDS';
+  };
 
   const getRankClass = (rank: number): string => {
     if (rank === 1) return 'gold';
@@ -455,37 +622,85 @@ const LeaderboardScreen = ({ onBack }: { onBack: () => void }) => {
     return `#${rank}`;
   };
 
-  if (loading) {
-    return (
-      <div className="loading-screen">
-        <div className="loading-spinner" />
-        <div className="loading-text">Loading...</div>
-      </div>
-    );
-  }
-
   return (
     <div className="leaderboard-screen">
       <h1 className="leaderboard-title">🏆 Top Raiders</h1>
-      <div className="leaderboard-list">
-        {entries.length === 0 ? (
-          <div className="leaderboard-empty">
-            No heroes yet. Be the first to deal damage!
-          </div>
-        ) : (
-          entries.map((entry, idx) => (
-            <div key={entry.member} className="leaderboard-entry">
-              <div className={`leaderboard-rank ${getRankClass(idx + 1)}`}>
-                {getRankEmoji(idx + 1)}
-              </div>
-              <div className="leaderboard-name">{entry.member}</div>
-              <div className="leaderboard-score">
-                {formatNumber(entry.score)} DMG
-              </div>
-            </div>
-          ))
-        )}
+
+      {/* Category Tabs */}
+      <div className="leaderboard-tabs">
+        <button
+          className={`tab-btn ${selectedCategory === 'damage' ? 'active' : ''}`}
+          onClick={() => setSelectedCategory('damage')}
+        >
+          ⚔️ Best Damage
+        </button>
+        <button
+          className={`tab-btn ${selectedCategory === 'kills' ? 'active' : ''}`}
+          onClick={() => setSelectedCategory('kills')}
+        >
+          💀 Best Kills
+        </button>
+        <button
+          className={`tab-btn ${selectedCategory === 'words' ? 'active' : ''}`}
+          onClick={() => setSelectedCategory('words')}
+        >
+          📝 Most Words
+        </button>
       </div>
+
+      {/* Timeframe Tabs */}
+      <div className="leaderboard-tabs">
+        <button
+          className={`tab-btn ${selectedTimeframe === 'weekly' ? 'active' : ''}`}
+          onClick={() => setSelectedTimeframe('weekly')}
+        >
+          This Week
+        </button>
+        <button
+          className={`tab-btn ${selectedTimeframe === 'monthly' ? 'active' : ''}`}
+          onClick={() => setSelectedTimeframe('monthly')}
+        >
+          This Month
+        </button>
+        <button
+          className={`tab-btn ${selectedTimeframe === 'all_time' ? 'active' : ''}`}
+          onClick={() => setSelectedTimeframe('all_time')}
+        >
+          All Time
+        </button>
+      </div>
+
+      {/* Entries */}
+      {loading ? (
+        <div className="loading-screen" style={{ flex: 1 }}>
+          <div className="loading-spinner" />
+          <div className="loading-text">Loading...</div>
+        </div>
+      ) : (
+        <div className="leaderboard-list">
+          {entries.length === 0 ? (
+            <div className="leaderboard-empty">
+              No heroes yet. Be the first to deal damage!
+            </div>
+          ) : (
+            entries.map((entry, idx) => (
+              <div
+                key={entry.member}
+                className={`leaderboard-entry ${idx % 2 === 0 ? 'row-even' : 'row-odd'}`}
+              >
+                <div className={`leaderboard-rank ${getRankClass(idx + 1)}`}>
+                  {getRankEmoji(idx + 1)}
+                </div>
+                <div className="leaderboard-name">{entry.member}</div>
+                <div className="leaderboard-score">
+                  {formatNumber(entry.score)} {getCategoryLabel()}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
       <div className="leaderboard-footer">
         <button
           id="btn-leaderboard-back"
@@ -573,6 +788,7 @@ const App = () => {
           <MenuScreen
             onPlay={handlePlay}
             onLeaderboard={handleLeaderboardFromMenu}
+            username={username}
           />
         )}
         {screen === 'GAMEPLAY' && (
