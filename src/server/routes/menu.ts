@@ -25,3 +25,32 @@ menu.post('/post-create', async (c) => {
     );
   }
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ADMIN: Set Daily Magic Words (shows form)
+// ═══════════════════════════════════════════════════════════════════════════
+
+menu.post('/set-magic-words', async (c) => {
+  return c.json<UiResponse>({
+    showForm: {
+      name: 'magicWordsForm',
+      form: {
+        title: 'Set Daily Magic Words',
+        fields: [
+          {
+            type: 'string',
+            name: 'theme',
+            label: 'Theme',
+            helpText: 'e.g. FIRE, OCEAN, BATTLE',
+          },
+          {
+            type: 'paragraph',
+            name: 'words',
+            label: '10 Magic Words (comma-separated)',
+            helpText: 'e.g. BURN, HEAT, FLAME, BLAZE, COAL, WARM, GLOW, SPARK, ASH, HOT',
+          },
+        ],
+      },
+    },
+  });
+});
