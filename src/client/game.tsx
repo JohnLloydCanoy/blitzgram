@@ -713,7 +713,7 @@ const GameOverScreen = ({
 
   return (
     <div className="gameover-screen">
-      <div style={{ fontSize: 'clamp(3rem, 10vw, 4rem)' }}>⚔️</div>
+      <div style={{ fontSize: 'clamp(2rem, min(10vw, 10vh), 4rem)', maxHeight: '10vh', flexShrink: 1, lineHeight: 1 }}>⚔️</div>
       <h1 className="gameover-title">Time's Up!</h1>
       <div className="gameover-stats">
         <div className="stat-card">
