@@ -33,8 +33,19 @@ export default createServer({
       label: '⚙️ Set Daily Magic Words',
       location: 'post',
       forUserType: 'moderator',
-      // MATCHED PATH: Now properly points to the /internal namespace!
       action: '/internal/menu/set-magic-words',
+    },
+    {
+      label: '🧪 Force Test Daily Hint',
+      location: 'post', // Places it in the post Mod Tools menu
+      forUserType: 'moderator',
+      action: '/internal/menu/test-hint', // The new route we will catch
+    },
+    {
+      label: '📢 Force Reveal Magic Words',
+      location: 'post', // Places it in the post Mod Tools menu
+      forUserType: 'moderator',
+      action: '/internal/menu/reveal-words', 
     },
   ],
 } as any);
