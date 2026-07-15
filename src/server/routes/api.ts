@@ -36,7 +36,7 @@ const INITIAL_FIB_INDEX = 29;
 const INITIAL_FIB_HP = 514_229; // F(29)
 const WORLD_STREAK_PLAYER_THRESHOLD = 1;
 
-const VALID_CATEGORIES: LeaderboardCategory[] = ['damage', 'kills', 'words'];
+const VALID_CATEGORIES: LeaderboardCategory[] = ['damage', 'kills', 'words', 'magic_words'];
 const VALID_TIMEFRAMES: LeaderboardTimeframe[] = ['weekly', 'monthly', 'all_time'];
 
 // ─── Utility Functions ──────────────────────────────────────────────────────
@@ -351,6 +351,7 @@ api.get('/magic/words', async (c) => {
       return c.json<MagicWordsResponse>({ theme: '', words: [] });
     }
     const data: MagicWordData = JSON.parse(raw);
+    console.log(`\n✨ [PLAYTEST UPDATE] Today's Magic Words (${data.theme}): ${data.words.join(', ')}\n`);
     return c.json<MagicWordsResponse>({ theme: data.theme, words: data.words });
   } catch (error) {
     console.error('Magic words fetch error:', error);
@@ -393,6 +394,13 @@ api.post('/magic/check', async (c) => {
     await redis.set(lockoutKey, '1');
     // Set expiry to 48 hours so keys auto-cleanup
     await redis.expire(lockoutKey, 172800);
+
+    // Increment magic words leaderboards
+    const weekId = getWeekId();
+    const monthId = getMonthId();
+    await redis.zIncrBy(`leaderboard:magic_words:all_time`, username, 1);
+    await redis.zIncrBy(`leaderboard:magic_words:weekly:${weekId}`, username, 1);
+    await redis.zIncrBy(`leaderboard:magic_words:monthly:${monthId}`, username, 1);
 
     return c.json<MagicCheckResponse>({ isMagicWord: true, alreadyClaimed: false, multiplier: 3 });
   } catch (error) {
