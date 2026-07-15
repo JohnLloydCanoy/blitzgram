@@ -7,7 +7,11 @@ import type {
   BossStateResponse,
   DamageRequest,
   DamageResponse,
+  LeaderboardCategory,
+  LeaderboardTimeframe,
   LeaderboardResponse,
+  PlayerStatsResponse,
+  WorldStreakResponse,
 } from '../../shared/api';
 
 type ErrorResponse = {
@@ -15,22 +19,110 @@ type ErrorResponse = {
   message: string;
 };
 
-const BOSS_HP_KEY = 'boss:hp';
-const BOSS_MAX_HP = 500_000;
-const LEADERBOARD_KEY = 'leaderboard:damage';
+// ─── Constants ──────────────────────────────────────────────────────────────
+
+const BOSS_HP_KEY = 'boss:current_hp';
+const BOSS_MAX_HP_KEY = 'boss:max_hp';
+const BOSS_FIB_INDEX_KEY = 'boss:fib_index';
+const INITIAL_FIB_INDEX = 29;
+const INITIAL_FIB_HP = 514_229; // F(29)
+const WORLD_STREAK_PLAYER_THRESHOLD = 50;
+
+const VALID_CATEGORIES: LeaderboardCategory[] = ['damage', 'kills', 'words'];
+const VALID_TIMEFRAMES: LeaderboardTimeframe[] = ['weekly', 'monthly', 'all_time'];
+
+// ─── Utility Functions ──────────────────────────────────────────────────────
+
+const fibonacci = (n: number): number => {
+  let a = 0;
+  let b = 1;
+  for (let i = 0; i < n; i++) {
+    const next = a + b;
+    a = b;
+    b = next;
+  }
+  return a;
+};
+
+const getDateKey = (date: Date): string => {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const getWeekId = (): string => {
+  const now = new Date();
+  const startOfYear = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+  const daysSinceStart = Math.floor(
+    (now.getTime() - startOfYear.getTime()) / (24 * 60 * 60 * 1000)
+  );
+  const weekNum = Math.floor(daysSinceStart / 7);
+  return `${now.getUTCFullYear()}-W${String(weekNum).padStart(2, '0')}`;
+};
+
+const getMonthId = (): string => {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+};
+
+const getLeaderboardKey = (category: string, timeframe: string): string => {
+  if (timeframe === 'all_time') {
+    return `leaderboard:${category}:all_time`;
+  }
+  if (timeframe === 'weekly') {
+    return `leaderboard:${category}:weekly:${getWeekId()}`;
+  }
+  if (timeframe === 'monthly') {
+    return `leaderboard:${category}:monthly:${getMonthId()}`;
+  }
+  return `leaderboard:${category}:all_time`;
+};
+
+const initBossIfNeeded = async (): Promise<{
+  currentHp: number;
+  maxHp: number;
+  fibIndex: number;
+}> => {
+  const rawHp = await redis.get(BOSS_HP_KEY);
+
+  if (rawHp === null || rawHp === undefined) {
+    await redis.set(BOSS_HP_KEY, String(INITIAL_FIB_HP));
+    await redis.set(BOSS_MAX_HP_KEY, String(INITIAL_FIB_HP));
+    await redis.set(BOSS_FIB_INDEX_KEY, String(INITIAL_FIB_INDEX));
+    return {
+      currentHp: INITIAL_FIB_HP,
+      maxHp: INITIAL_FIB_HP,
+      fibIndex: INITIAL_FIB_INDEX,
+    };
+  }
+
+  const rawMaxHp = await redis.get(BOSS_MAX_HP_KEY);
+  const rawFibIndex = await redis.get(BOSS_FIB_INDEX_KEY);
+
+  return {
+    currentHp: parseInt(rawHp, 10),
+    maxHp: rawMaxHp ? parseInt(rawMaxHp, 10) : INITIAL_FIB_HP,
+    fibIndex: rawFibIndex ? parseInt(rawFibIndex, 10) : INITIAL_FIB_INDEX,
+  };
+};
 
 export const api = new Hono();
 
-// ─── Blitzgram Boss Endpoints ───────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// BOSS ENDPOINTS
+// ═══════════════════════════════════════════════════════════════════════════
 
 api.get('/boss/state', async (c) => {
   try {
-    const rawHp = await redis.get(BOSS_HP_KEY);
-    const currentHp = rawHp ? parseInt(rawHp, 10) : BOSS_MAX_HP;
+    const boss = await initBossIfNeeded();
 
     return c.json<BossStateResponse>({
-      currentHp: Math.max(0, currentHp),
-      maxHp: BOSS_MAX_HP,
+      currentHp: Math.max(0, boss.currentHp),
+      maxHp: boss.maxHp,
+      fibIndex: boss.fibIndex,
     });
   } catch (error) {
     console.error('Boss state fetch error:', error);
@@ -44,7 +136,7 @@ api.get('/boss/state', async (c) => {
 api.post('/boss/damage', async (c) => {
   try {
     const body = await c.req.json<DamageRequest>();
-    const { username, damageDealt } = body;
+    const { username, damageDealt, wordsFormed } = body;
 
     if (!username || typeof damageDealt !== 'number' || damageDealt <= 0) {
       return c.json<ErrorResponse>(
@@ -53,22 +145,60 @@ api.post('/boss/damage', async (c) => {
       );
     }
 
-    // Initialize boss HP if not set
-    const existingHp = await redis.get(BOSS_HP_KEY);
-    if (existingHp === null || existingHp === undefined) {
-      await redis.set(BOSS_HP_KEY, String(BOSS_MAX_HP));
-    }
+    const safeWords = typeof wordsFormed === 'number' && wordsFormed > 0 ? wordsFormed : 0;
+
+    // Ensure boss is initialized
+    await initBossIfNeeded();
 
     // Atomically decrement boss HP
-    const clampedDamage = Math.min(damageDealt, BOSS_MAX_HP);
-    const newHp = await redis.incrBy(BOSS_HP_KEY, -clampedDamage);
+    const newHp = await redis.incrBy(BOSS_HP_KEY, -damageDealt);
 
-    // Update leaderboard: increment user's total score
-    await redis.zIncrBy(LEADERBOARD_KEY, username, clampedDamage);
+    // ── Update all 9 leaderboards ──
+
+    const weekId = getWeekId();
+    const monthId = getMonthId();
+
+    // Damage leaderboards
+    await redis.zIncrBy(`leaderboard:damage:all_time`, username, damageDealt);
+    await redis.zIncrBy(`leaderboard:damage:weekly:${weekId}`, username, damageDealt);
+    await redis.zIncrBy(`leaderboard:damage:monthly:${monthId}`, username, damageDealt);
+
+    // Words leaderboards
+    if (safeWords > 0) {
+      await redis.zIncrBy(`leaderboard:words:all_time`, username, safeWords);
+      await redis.zIncrBy(`leaderboard:words:weekly:${weekId}`, username, safeWords);
+      await redis.zIncrBy(`leaderboard:words:monthly:${monthId}`, username, safeWords);
+    }
+
+    // ── World streak: track daily active players ──
+    const todayKey = `players:${getDateKey(new Date())}`;
+    await redis.sAdd(todayKey, [username]);
+
+    // ── Boss kill logic ──
+    let bossKilled = false;
+    if (newHp <= 0) {
+      bossKilled = true;
+
+      // Award kill to the player who dealt the final blow
+      await redis.zIncrBy(`leaderboard:kills:all_time`, username, 1);
+      await redis.zIncrBy(`leaderboard:kills:weekly:${weekId}`, username, 1);
+      await redis.zIncrBy(`leaderboard:kills:monthly:${monthId}`, username, 1);
+
+      // Increment fib index and respawn boss
+      const rawFibIndex = await redis.get(BOSS_FIB_INDEX_KEY);
+      const currentFibIndex = rawFibIndex ? parseInt(rawFibIndex, 10) : INITIAL_FIB_INDEX;
+      const nextFibIndex = currentFibIndex + 1;
+      const nextHp = fibonacci(nextFibIndex);
+
+      await redis.set(BOSS_FIB_INDEX_KEY, String(nextFibIndex));
+      await redis.set(BOSS_MAX_HP_KEY, String(nextHp));
+      await redis.set(BOSS_HP_KEY, String(nextHp));
+    }
 
     return c.json<DamageResponse>({
       currentHp: Math.max(0, newHp),
-      damageApplied: clampedDamage,
+      damageApplied: damageDealt,
+      bossKilled,
     });
   } catch (error) {
     console.error('Damage application error:', error);
@@ -79,9 +209,26 @@ api.post('/boss/damage', async (c) => {
   }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// LEADERBOARD ENDPOINT
+// ═══════════════════════════════════════════════════════════════════════════
+
 api.get('/leaderboard', async (c) => {
   try {
-    const results = await redis.zRange(LEADERBOARD_KEY, 0, 9, {
+    const category = (c.req.query('category') ?? 'damage') as string;
+    const timeframe = (c.req.query('timeframe') ?? 'all_time') as string;
+
+    // Validate inputs
+    if (!VALID_CATEGORIES.includes(category as LeaderboardCategory)) {
+      return c.json<LeaderboardResponse>({ entries: [] });
+    }
+    if (!VALID_TIMEFRAMES.includes(timeframe as LeaderboardTimeframe)) {
+      return c.json<LeaderboardResponse>({ entries: [] });
+    }
+
+    const key = getLeaderboardKey(category, timeframe);
+
+    const results = await redis.zRange(key, 0, 9, {
       by: 'rank',
       reverse: true,
     });
@@ -98,7 +245,82 @@ api.get('/leaderboard', async (c) => {
   }
 });
 
-// ─── Original Counter Endpoints (preserved) ─────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════
+// WORLD STREAK ENDPOINT
+// ═══════════════════════════════════════════════════════════════════════════
+
+api.get('/world/streak', async (c) => {
+  try {
+    let streak = 0;
+    const today = new Date();
+
+    // Check backwards from yesterday (today is still in progress)
+    for (let i = 1; i <= 365; i++) {
+      const checkDate = new Date(today);
+      checkDate.setUTCDate(checkDate.getUTCDate() - i);
+      const dayKey = `players:${getDateKey(checkDate)}`;
+
+      const count = await redis.sCard(dayKey);
+      if (count >= WORLD_STREAK_PLAYER_THRESHOLD) {
+        streak++;
+      } else {
+        break;
+      }
+    }
+
+    // Also check if today already qualifies
+    const todayKey = `players:${getDateKey(today)}`;
+    const todayCount = await redis.sCard(todayKey);
+    if (todayCount >= WORLD_STREAK_PLAYER_THRESHOLD) {
+      streak++;
+    }
+
+    return c.json<WorldStreakResponse>({ streak });
+  } catch (error) {
+    console.error('World streak fetch error:', error);
+    return c.json<WorldStreakResponse>({ streak: 0 });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PLAYER STATS ENDPOINT
+// ═══════════════════════════════════════════════════════════════════════════
+
+api.get('/player/stats', async (c) => {
+  try {
+    const username = c.req.query('username');
+    if (!username) {
+      return c.json<PlayerStatsResponse>({
+        totalDamage: 0,
+        totalKills: 0,
+        totalWords: 0,
+      });
+    }
+
+    const [damageScore, killsScore, wordsScore] = await Promise.all([
+      redis.zScore(`leaderboard:damage:all_time`, username),
+      redis.zScore(`leaderboard:kills:all_time`, username),
+      redis.zScore(`leaderboard:words:all_time`, username),
+    ]);
+
+    return c.json<PlayerStatsResponse>({
+      totalDamage: damageScore ?? 0,
+      totalKills: killsScore ?? 0,
+      totalWords: wordsScore ?? 0,
+    });
+  } catch (error) {
+    console.error('Player stats fetch error:', error);
+    return c.json<PlayerStatsResponse>({
+      totalDamage: 0,
+      totalKills: 0,
+      totalWords: 0,
+    });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ORIGINAL COUNTER ENDPOINTS (preserved)
+// ═══════════════════════════════════════════════════════════════════════════
 
 api.get('/init', async (c) => {
   const { postId } = context;
