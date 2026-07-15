@@ -23,7 +23,7 @@ import type {
 
 type GameScreen = 'MENU' | 'GAMEPLAY' | 'GAME_OVER' | 'LEADERBOARD';
 
-const ROUND_DURATION = 120;
+const ROUND_DURATION = 15 ;
 
 const VOWELS = ['A', 'E', 'I', 'O', 'U'];
 const CONSONANTS = [
