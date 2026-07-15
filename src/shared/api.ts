@@ -47,7 +47,7 @@ export type LeaderboardResponse = {
   entries: LeaderboardEntry[];
 };
 
-export type LeaderboardCategory = 'damage' | 'kills' | 'words';
+export type LeaderboardCategory = 'damage' | 'kills' | 'words' | 'magic_words';
 
 export type LeaderboardTimeframe = 'weekly' | 'monthly' | 'all_time';
 
