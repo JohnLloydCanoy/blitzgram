@@ -34,7 +34,7 @@ const BOSS_MAX_HP_KEY = 'boss:max_hp';
 const BOSS_FIB_INDEX_KEY = 'boss:fib_index';
 const INITIAL_FIB_INDEX = 29;
 const INITIAL_FIB_HP = 514_229; // F(29)
-const WORLD_STREAK_PLAYER_THRESHOLD = 50;
+const WORLD_STREAK_PLAYER_THRESHOLD = 1;
 
 const VALID_CATEGORIES: LeaderboardCategory[] = ['damage', 'kills', 'words'];
 const VALID_TIMEFRAMES: LeaderboardTimeframe[] = ['weekly', 'monthly', 'all_time'];
