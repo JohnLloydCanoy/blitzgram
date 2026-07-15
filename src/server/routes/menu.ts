@@ -34,6 +34,7 @@ menu.post('/set-magic-words', async (c) => {
   return c.json<UiResponse>({
     showForm: {
       name: 'magicWordsForm',
+      action: '/internal/form/magicWordsForm',
       form: {
         title: 'Set Daily Magic Words',
         fields: [
@@ -51,6 +52,6 @@ menu.post('/set-magic-words', async (c) => {
           },
         ],
       },
-    },
+    } as any,
   });
 });
