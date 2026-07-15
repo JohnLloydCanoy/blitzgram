@@ -23,7 +23,7 @@ import type {
 
 type GameScreen = 'MENU' | 'GAMEPLAY' | 'GAME_OVER' | 'LEADERBOARD';
 
-const ROUND_DURATION = 15;
+const ROUND_DURATION = 120;
 
 const VOWELS = ['A', 'E', 'I', 'O', 'U'];
 const CONSONANTS = [
@@ -371,6 +371,8 @@ const GameplayScreen = ({
   const [totalDamage, setTotalDamage] = useState(0);
   const [wordsFound, setWordsFound] = useState(0);
   const [longestWord, setLongestWord] = useState('');
+  const [isPaused, setIsPaused] = useState(false);
+  const [cutscene, setCutscene] = useState({ active: false, word: '', damage: 0 });
   const [wordAnimation, setWordAnimation] = useState<'valid-glow' | 'invalid-shake' | ''>('');
   const [damagePopup, setDamagePopup] = useState<{ value: number; key: number } | null>(null);
   const [comboText, setComboText] = useState('');
@@ -406,7 +408,7 @@ const GameplayScreen = ({
 
   // Timer countdown
   useEffect(() => {
-    if (isLocked) return;
+    if (isLocked || isPaused) return;
 
     const interval = setInterval(() => {
       setTimeLeft((prev) => {
@@ -420,7 +422,7 @@ const GameplayScreen = ({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isLocked]);
+  }, [isLocked, isPaused]);
 
   // When timer runs out, submit damage and end game
   useEffect(() => {
@@ -473,7 +475,7 @@ const GameplayScreen = ({
   const handleSubmit = useCallback(() => {
     if (isLocked || currentWord.length < 3) return;
 
-    if (validWords.has(currentWord)) {
+    if (validWords.has(currentWord) || magicWords.includes(currentWord)) {
       const dmg = calculateDamage(currentWord.length);
 
       // Check for magic word critical strike
@@ -490,8 +492,18 @@ const GameplayScreen = ({
               if (data.isMagicWord && !data.alreadyClaimed && data.multiplier > 1) {
                 // Apply 3x multiplier
                 const bonusDmg = dmg * (data.multiplier - 1);
+                const totalWordDamage = dmg + bonusDmg;
                 setTotalDamage((prev) => prev + bonusDmg);
                 setMagicClaimed(true);
+
+                // Show magic word cutscene
+                setIsPaused(true);
+                setCutscene({ active: true, word: currentWord, damage: totalWordDamage });
+
+                setTimeout(() => {
+                  setCutscene({ active: false, word: '', damage: 0 });
+                  setIsPaused(false);
+                }, 5000);
 
                 // Show critical strike popup
                 criticalKeyRef.current += 1;
@@ -644,6 +656,18 @@ const GameplayScreen = ({
       {criticalStrike && (
         <div key={criticalStrike.key} className="critical-strike-popup">
           ⚡ Critical Strike! 3x ⚡
+        </div>
+      )}
+
+      {/* Magic Word Cutscene */}
+      {cutscene.active && (
+        <div className="cutscene-overlay">
+          <div className="cutscene-content">
+            <h1 className="cutscene-title">CONGRATULATIONS!</h1>
+            <p className="cutscene-subtitle">You guessed today's Magic Word!</p>
+            <div className="cutscene-word">{cutscene.word}</div>
+            <div className="cutscene-damage">Total damage for this word is: {cutscene.damage}</div>
+          </div>
         </div>
       )}
     </div>
@@ -799,6 +823,7 @@ const LeaderboardScreen = ({ onBack }: { onBack: () => void }) => {
   const getCategoryLabel = (): string => {
     if (selectedCategory === 'damage') return 'DMG';
     if (selectedCategory === 'kills') return 'KILLS';
+    if (selectedCategory === 'magic_words') return 'MAGIC';
     return 'WORDS';
   };
 
@@ -839,6 +864,12 @@ const LeaderboardScreen = ({ onBack }: { onBack: () => void }) => {
           onClick={() => setSelectedCategory('words')}
         >
           📝 Most Words
+        </button>
+        <button
+          className={`tab-btn ${selectedCategory === 'magic_words' ? 'active' : ''}`}
+          onClick={() => setSelectedCategory('magic_words')}
+        >
+          ✨ Magic Words
         </button>
       </div>
 
