@@ -1031,3 +1031,101 @@ body {
   .tile-grid { max-width: 380px; }
   .content-layer { max-width: 500px; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MAGIC WORD CUTSCENE
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.cutscene-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background-color: rgba(15, 25, 35, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+  padding: 1rem;
+}
+
+.cutscene-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.cutscene-title {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 8vw, 4rem);
+  color: var(--color-gold);
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  -webkit-text-stroke: 2px var(--color-outline);
+  text-shadow: 3px 3px 0 var(--color-outline), 0 0 20px rgba(243, 222, 44, 0.6);
+  margin-bottom: 0.5rem;
+  animation: floatBounce 2s ease-in-out infinite;
+}
+
+.cutscene-subtitle {
+  font-size: 1.2rem;
+  color: var(--color-text-primary);
+  margin-bottom: 2rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.cutscene-word {
+  font-family: var(--font-display);
+  font-size: clamp(3rem, 12vw, 6rem);
+  color: var(--color-pink);
+  text-transform: uppercase;
+  letter-spacing: 4px;
+  -webkit-text-stroke: 3px var(--color-outline);
+  text-shadow: 4px 4px 0 var(--color-outline), 0 0 30px rgba(244, 114, 182, 0.8);
+  margin-bottom: 1.5rem;
+  animation: pulseWord 1.5s ease-in-out infinite;
+}
+
+.cutscene-damage {
+  font-size: 1.5rem;
+  color: var(--color-sky);
+  font-weight: 900;
+  background: var(--color-bg-card);
+  padding: 10px 20px;
+  border-radius: var(--radius-lg);
+  border: var(--border-thick);
+  box-shadow: 4px 4px 0 var(--color-outline);
+}
+
+@keyframes floatBounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-15px);
+  }
+}
+
+@keyframes pulseWord {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05) rotate(2deg);
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.8) translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
