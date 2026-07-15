@@ -180,7 +180,7 @@ api.post('/boss/damage', async (c) => {
 
     // ── World streak: track daily active players ──
     const todayKey = `players:${getDateKey(new Date())}`;
-    await redis.sAdd(todayKey, [username]);
+    await redis.zAdd(todayKey, { member: username, score: 0 });
 
     // ── Boss kill logic ──
     let bossKilled = false;
@@ -268,7 +268,7 @@ api.get('/world/streak', async (c) => {
       checkDate.setUTCDate(checkDate.getUTCDate() - i);
       const dayKey = `players:${getDateKey(checkDate)}`;
 
-      const count = await redis.sCard(dayKey);
+      const count = await redis.zCard(dayKey);
       if (count >= WORLD_STREAK_PLAYER_THRESHOLD) {
         streak++;
       } else {
@@ -278,7 +278,7 @@ api.get('/world/streak', async (c) => {
 
     // Also check if today already qualifies
     const todayKey = `players:${getDateKey(today)}`;
-    const todayCount = await redis.sCard(todayKey);
+    const todayCount = await redis.zCard(todayKey);
     if (todayCount >= WORLD_STREAK_PLAYER_THRESHOLD) {
       streak++;
     }
