@@ -27,16 +27,28 @@
         "endpoint": "/internal/menu/post-create"
       },
       {
-        "label": "Example form",
-        "description": "Show a simple form",
-        "location": "subreddit",
+        "label": "Set Daily Magic Words",
+        "description": "Override today's magic words and theme",
+        "location": "post",
         "forUserType": "moderator",
-        "endpoint": "/internal/menu/example-form"
+        "endpoint": "/internal/menu/set-magic-words"
       }
     ]
   },
   "forms": {
-    "exampleForm": "/internal/form/example-submit"
+    "magicWordsForm": "/internal/form/magic-words-submit"
+  },
+  "scheduler": {
+    "tasks": {
+      "dailyReset": {
+        "cron": "0 0 * * *",
+        "endpoint": "/internal/triggers/daily-reset"
+      },
+      "dailyHint": {
+        "cron": "1 0 * * *",
+        "endpoint": "/internal/triggers/daily-hint"
+      }
+    }
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install"
