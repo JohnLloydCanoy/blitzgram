@@ -15,7 +15,7 @@ export const forms = new Hono();
 // ADMIN: Magic Words Form Submission
 // ═══════════════════════════════════════════════════════════════════════════
 
-forms.post('/magic-words-submit', async (c) => {
+forms.post('/magicWordsForm', async (c) => {
   try {
     const { theme, words } = await c.req.json<MagicWordsFormValues>();
 
