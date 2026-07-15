@@ -82,7 +82,7 @@ menu.post('/test-hint', async (c) => {
 
     // Spawn a standard Reddit Text Post containing the hint
     const post = await reddit.submitPost({
-      title: `🔥 Daily Blitzgram Hint: ${data.theme}! (TEST RUN)`,
+      title: `🔥 Daily Blitzgram Hint: ${data.theme}! `,
       subredditName: subredditName,
       text: `The Behemoth is weak to **${data.theme}** today. Guess and find the 10 hidden Magic Words for a **3x damage multiplier**!`,
     });
@@ -137,7 +137,7 @@ menu.post('/reveal-words', async (c) => {
 
     // Spawn a standard Reddit Text Post containing the reveal
     const post = await reddit.submitPost({
-      title: `✨ Blitzgram Daily Reveal: ${data.theme}! (TEST RUN)`,
+      title: `✨ Blitzgram Daily Reveal: ${data.theme}! `,
       subredditName: subredditName,
       text: revealBody,
     });
